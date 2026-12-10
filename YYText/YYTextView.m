@@ -1265,21 +1265,20 @@ typedef NS_ENUM(NSUInteger, YYTextMoveDirection) {
     return visibleSize;
 }
 
-/// Returns whether the text view can paste data from pastboard.
+/// Returns whether the text view can paste data from the pasteboard.
 - (BOOL)_isPasteboardContainsValidValue {
     UIPasteboard *pasteboard = [UIPasteboard generalPasteboard];
-    if (pasteboard.string.length > 0) {
+    if (pasteboard.hasStrings) {
         return YES;
     }
-    if (pasteboard.yy_AttributedString.length > 0) {
-        if (_allowsPasteAttributedString) {
-            return YES;
-        }
+    if (_allowsPasteAttributedString &&
+        [pasteboard containsPasteboardTypes:@[YYTextPasteboardTypeAttributedString] inItemSet:nil]) {
+        return YES;
     }
-    if (pasteboard.image || pasteboard.yy_ImageData.length > 0) {
-        if (_allowsPasteImage) {
-            return YES;
-        }
+    if (_allowsPasteImage &&
+        (pasteboard.hasImages ||
+         [pasteboard containsPasteboardTypes:@[YYTextUTTypeWEBP] inItemSet:nil])) {
+        return YES;
     }
     return NO;
 }
@@ -1462,7 +1461,6 @@ typedef NS_ENUM(NSUInteger, YYTextMoveDirection) {
                     _selectedTextRange = [YYTextRange rangeWithRange:newRange];
                 }
             }
-            _selectedTextRange = [self _correctedTextRange:_selectedTextRange];
             if (notify) [_inputDelegate selectionDidChange:self];
         }
     }
@@ -1470,6 +1468,9 @@ typedef NS_ENUM(NSUInteger, YYTextMoveDirection) {
     NSRange newRange = NSMakeRange(range.asRange.location, text.length);
     [_innerText replaceCharactersInRange:range.asRange withString:text];
     [_innerText yy_removeDiscontinuousAttributesInRange:newRange];
+    // Correct the selection against the updated text storage. Doing this before
+    // replacement clamps dictation's new caret position to the old text length.
+    _selectedTextRange = [self _correctedTextRange:_selectedTextRange];
     if (notify) [_inputDelegate textDidChange:self];
 }
 
@@ -3273,6 +3274,28 @@ typedef NS_ENUM(NSUInteger, YYTextMoveDirection) {
 }
 
 #pragma mark - @protocol UITextInput
+
+- (void)insertDictationResult:(NSArray<UIDictationPhrase *> *)dictationResult {
+    NSMutableString *text = [NSMutableString string];
+    for (UIDictationPhrase *phrase in dictationResult) {
+        [text appendString:phrase.text];
+    }
+    [self insertText:text];
+}
+
+- (void)dictationRecordingDidEnd {
+}
+
+- (id)insertDictationResultPlaceholder {
+    return nil;
+}
+
+- (CGRect)frameForDictationResultPlaceholder:(id)placeholder {
+    return CGRectZero;
+}
+
+- (void)removeDictationResultPlaceholder:(id)placeholder willInsertResult:(BOOL)willInsertResult {
+}
 
 - (void)setInputDelegate:(id<UITextInputDelegate>)inputDelegate {
     _inputDelegate = inputDelegate;
